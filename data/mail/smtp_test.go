@@ -10,6 +10,7 @@ import (
 	"net/textproto"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eiicon-company/go-core/util/dsn"
 )
@@ -37,6 +38,7 @@ func startTLSSMTP(t *testing.T) (string, *x509.CertPool) {
 			if err != nil {
 				return
 			}
+			_ = conn.SetDeadline(time.Now().Add(10 * time.Second)) // a stalled session fails the test instead of hanging it
 			go serveSMTP(conn)
 		}
 	}()
