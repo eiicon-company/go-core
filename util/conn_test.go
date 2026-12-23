@@ -233,7 +233,7 @@ func TestSlowQueryHooksOmitArgValues(t *testing.T) {
 			if len(spans) != 1 {
 				t.Fatalf("Miss match value: want 1 span, got %d", len(spans))
 			}
-			if spans[0].Op != tt.op || spans[0].Description != query || spans[0].Data["args_count"] != len(args) {
+			if spans[0].Op != tt.op || spans[0].Description != query || spans[0].Data["args_count"] != len(args) || len(spans[0].Data) != 1 {
 				t.Errorf("Miss match value: got op=%s description=%s data=%v", spans[0].Op, spans[0].Description, spans[0].Data)
 			}
 
