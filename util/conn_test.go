@@ -13,6 +13,11 @@ import (
 	proxy "github.com/shogo82148/go-sql-proxy"
 )
 
+const (
+	slowExecOp  = "db.sql.exec.slow"
+	slowQueryOp = "db.sql.query.slow"
+)
+
 // captureTransport records what sentry would have sent over the wire.
 type captureTransport struct {
 	events []*sentry.Event
@@ -60,7 +65,7 @@ func TestEmitSlowSpanDatesSpanByMeasuredElapsed(t *testing.T) {
 
 	// Act
 	spans := emittedSpans(t, func(ctx context.Context) {
-		emitSlowSpan(ctx, "db.sql.query.slow", startTime, since, 50*time.Millisecond, "SELECT 1", nil)
+		emitSlowSpan(ctx, slowQueryOp, startTime, since, 50*time.Millisecond, "SELECT 1", nil)
 	})
 
 	// Assert
@@ -86,15 +91,15 @@ func TestEmitSlowSpanDescribesStatement(t *testing.T) {
 
 	// Act
 	spans := emittedSpans(t, func(ctx context.Context) {
-		emitSlowSpan(ctx, "db.sql.exec.slow", time.Now().Add(-time.Second), time.Second, 50*time.Millisecond, query, nil)
+		emitSlowSpan(ctx, slowExecOp, time.Now().Add(-time.Second), time.Second, 50*time.Millisecond, query, nil)
 	})
 
 	// Assert
 	if len(spans) != 1 {
 		t.Fatalf("Miss match value: want 1 span, got %d", len(spans))
 	}
-	if spans[0].Op != "db.sql.exec.slow" {
-		t.Errorf("Miss match value: want db.sql.exec.slow, got %s", spans[0].Op)
+	if spans[0].Op != slowExecOp {
+		t.Errorf("Miss match value: want %s, got %s", slowExecOp, spans[0].Op)
 	}
 	if spans[0].Description != query {
 		t.Errorf("Miss match value: want %s, got %s", query, spans[0].Description)
@@ -118,7 +123,7 @@ func TestEmitSlowSpanPeriodGate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
 			spans := emittedSpans(t, func(ctx context.Context) {
-				emitSlowSpan(ctx, "db.sql.query.slow", time.Now().Add(-tt.since), tt.since, period, "SELECT 1", nil)
+				emitSlowSpan(ctx, slowQueryOp, time.Now().Add(-tt.since), tt.since, period, "SELECT 1", nil)
 			})
 
 			// Assert
@@ -154,10 +159,10 @@ func TestEmitSlowSpanOmitsArgValues(t *testing.T) {
 		op   string
 		args []driver.NamedValue
 	}{
-		{name: "exec with ordinal args", op: "db.sql.exec.slow", args: ordinalArgs},
-		{name: "query with ordinal args", op: "db.sql.query.slow", args: ordinalArgs},
-		{name: "query with named byte args", op: "db.sql.query.slow", args: namedArgs},
-		{name: "no args", op: "db.sql.query.slow", args: nil},
+		{name: "exec with ordinal args", op: slowExecOp, args: ordinalArgs},
+		{name: "query with ordinal args", op: slowQueryOp, args: ordinalArgs},
+		{name: "query with named byte args", op: slowQueryOp, args: namedArgs},
+		{name: "no args", op: slowQueryOp, args: nil},
 	}
 
 	for _, tt := range tests {
@@ -216,8 +221,8 @@ func TestSlowQueryHooksOmitArgValues(t *testing.T) {
 		op   string
 		post func(ctx context.Context) error
 	}{
-		{op: "db.sql.exec.slow", post: func(ctx context.Context) error { return hooks.PostExec(ctx, started, stmt, args, nil, nil) }},
-		{op: "db.sql.query.slow", post: func(ctx context.Context) error { return hooks.PostQuery(ctx, started, stmt, args, nil, nil) }},
+		{op: slowExecOp, post: func(ctx context.Context) error { return hooks.PostExec(ctx, started, stmt, args, nil, nil) }},
+		{op: slowQueryOp, post: func(ctx context.Context) error { return hooks.PostQuery(ctx, started, stmt, args, nil, nil) }},
 	}
 
 	for _, tt := range tests {
