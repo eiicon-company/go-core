@@ -43,7 +43,6 @@ require (
 	github.com/gabriel-vasile/mimetype v1.4.5
 	github.com/golang-jwt/jwt/v5 v5.2.3
 	github.com/lunemec/as v1.1.2
-	github.com/spf13/cast v1.6.0
 	github.com/volatiletech/null/v8 v8.1.2
 )
 
@@ -78,6 +77,7 @@ require (
 	github.com/minio/c2goasm v0.0.0-20190812172519-36a3d3bbc4f3 // indirect
 	github.com/pierrec/lz4/v4 v4.1.21 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
+	github.com/spf13/cast v1.6.0 // indirect
 	github.com/volatiletech/inflect v0.0.1 // indirect
 	github.com/volatiletech/strmangle v0.0.6 // indirect
 	github.com/zeebo/xxh3 v1.0.2 // indirect

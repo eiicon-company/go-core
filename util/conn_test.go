@@ -3,6 +3,9 @@ package util
 import (
 	"context"
 	"database/sql/driver"
+	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -125,48 +128,42 @@ func TestEmitSlowSpanPeriodGate(t *testing.T) {
 	}
 }
 
-func TestEmitSlowSpanBoundArgs(t *testing.T) {
-	// namedArgs builds args that are keyed by Name; ordinalArgs fall back to Ordinal.
-	namedArgs := []driver.NamedValue{
-		{Name: "user_id", Ordinal: 1, Value: int64(7)},
-		{Ordinal: 2, Value: "abc"},
+// TestEmitSlowSpanOmitsArgValues guards personal data: bound values must not reach
+// sentry anywhere in the span, while the statement itself stays readable.
+func TestEmitSlowSpanOmitsArgValues(t *testing.T) {
+	const query = "INSERT INTO contacts (name, email, tel, address, memo) VALUES (?, ?, ?, ?, ?)"
+
+	personal := []string{
+		"FAKE-NAME-Taro",
+		"fake-applicant@example.com",
+		"090-0000-0000",
+		"FAKE-ADDRESS-1-2-3",
+		"FAKE-MEMO-meeting-notes",
 	}
 
-	// The loop keeps indexes 0..50 and breaks at 51, so 60 args collapse to 51.
-	manyArgs := make([]driver.NamedValue, 0, 60)
-	for i := 1; i <= 60; i++ {
-		manyArgs = append(manyArgs, driver.NamedValue{Ordinal: i, Value: i})
+	ordinalArgs := make([]driver.NamedValue, 0, len(personal))
+	namedArgs := make([]driver.NamedValue, 0, len(personal))
+	for i, v := range personal {
+		ordinalArgs = append(ordinalArgs, driver.NamedValue{Ordinal: i + 1, Value: v})
+		namedArgs = append(namedArgs, driver.NamedValue{Name: fmt.Sprintf("arg%d", i+1), Ordinal: i + 1, Value: []byte(v)})
 	}
 
 	tests := []struct {
 		name string
+		op   string
 		args []driver.NamedValue
-		want map[string]interface{}
-		size int
 	}{
-		{
-			name: "named args key by name, unnamed fall back to ordinal",
-			args: namedArgs,
-			want: map[string]interface{}{"user_id": "7", "2": "abc"},
-			size: 2,
-		},
-		{
-			name: "no args yields empty data",
-			args: nil,
-			size: 0,
-		},
-		{
-			name: "args beyond the cap are dropped",
-			args: manyArgs,
-			size: 51,
-		},
+		{name: "exec with ordinal args", op: "db.sql.exec.slow", args: ordinalArgs},
+		{name: "query with ordinal args", op: "db.sql.query.slow", args: ordinalArgs},
+		{name: "query with named byte args", op: "db.sql.query.slow", args: namedArgs},
+		{name: "no args", op: "db.sql.query.slow", args: nil},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
 			spans := emittedSpans(t, func(ctx context.Context) {
-				emitSlowSpan(ctx, "db.sql.query.slow", time.Now().Add(-time.Second), time.Second, 50*time.Millisecond, "SELECT 1", tt.args)
+				emitSlowSpan(ctx, tt.op, time.Now().Add(-time.Second), time.Second, 50*time.Millisecond, query, tt.args)
 			})
 
 			// Assert
@@ -174,13 +171,27 @@ func TestEmitSlowSpanBoundArgs(t *testing.T) {
 				t.Fatalf("Miss match value: want 1 span, got %d", len(spans))
 			}
 
-			data := spans[0].Data
-			if len(data) != tt.size {
-				t.Errorf("Miss match value: want %d args, got %d", tt.size, len(data))
+			span := spans[0]
+			if span.Op != tt.op {
+				t.Errorf("Miss match value: want %s, got %s", tt.op, span.Op)
 			}
-			for k, want := range tt.want {
-				if got := data[k]; got != want {
-					t.Errorf("Miss match value: want %s=%v, got %v", k, want, got)
+			if span.Description != query {
+				t.Errorf("Miss match value: want %s, got %s", query, span.Description)
+			}
+			if got := span.Data["args_count"]; got != len(tt.args) {
+				t.Errorf("Miss match value: want args_count=%d, got %v", len(tt.args), got)
+			}
+			if len(span.Data) != 1 {
+				t.Errorf("Miss match value: want only args_count, got %v", span.Data)
+			}
+
+			payload, err := json.Marshal(span)
+			if err != nil {
+				t.Fatalf("Unable to marshal span: %s", err)
+			}
+			for _, v := range personal {
+				if strings.Contains(string(payload), v) {
+					t.Errorf("Personal data %q reached sentry: %s", v, payload)
 				}
 			}
 		})
