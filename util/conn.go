@@ -75,7 +75,12 @@ func SelectDBConn(dialect, dsn string) (*sql.DB, error) {
 // https://develop.sentry.dev/sdk/performance/span-operations/#database
 // https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/trace/semantic_conventions/database.md
 func DBSlowQuery(dialect string, period time.Duration) {
-	sql.Register(dialect, proxy.NewProxyContext(&mysql.MySQLDriver{}, &proxy.HooksContext{
+	sql.Register(dialect, proxy.NewProxyContext(&mysql.MySQLDriver{}, slowQueryHooks(period)))
+}
+
+// slowQueryHooks times each statement and reports the slow ones.
+func slowQueryHooks(period time.Duration) *proxy.HooksContext {
+	return &proxy.HooksContext{
 		PreExec: func(_ context.Context, _ *proxy.Stmt, _ []driver.NamedValue) (interface{}, error) {
 			return time.Now(), nil
 		},
@@ -94,7 +99,7 @@ func DBSlowQuery(dialect string, period time.Duration) {
 
 			return nil
 		},
-	}))
+	}
 }
 
 // emitSlowSpan reports a statement that took longer than period to sentry, as a

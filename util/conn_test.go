@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/getsentry/sentry-go"
+	proxy "github.com/shogo82148/go-sql-proxy"
 )
 
 // captureTransport records what sentry would have sent over the wire.
@@ -193,6 +194,55 @@ func TestEmitSlowSpanOmitsArgValues(t *testing.T) {
 				if strings.Contains(string(payload), v) {
 					t.Errorf("Personal data %q reached sentry: %s", v, payload)
 				}
+			}
+		})
+	}
+}
+
+// TestSlowQueryHooksOmitArgValues runs the hooks DBSlowQuery registers, so passing
+// the values on from there is caught too.
+func TestSlowQueryHooksOmitArgValues(t *testing.T) {
+	const (
+		query = "UPDATE contacts SET memo = ? WHERE id = ?"
+		value = "FAKE-MEMO-meeting-notes"
+	)
+
+	hooks := slowQueryHooks(50 * time.Millisecond)
+	stmt := &proxy.Stmt{QueryString: query}
+	args := []driver.NamedValue{{Ordinal: 1, Value: value}, {Ordinal: 2, Value: int64(1)}}
+	started := time.Now().Add(-time.Second)
+
+	tests := []struct {
+		op   string
+		post func(ctx context.Context) error
+	}{
+		{op: "db.sql.exec.slow", post: func(ctx context.Context) error { return hooks.PostExec(ctx, started, stmt, args, nil, nil) }},
+		{op: "db.sql.query.slow", post: func(ctx context.Context) error { return hooks.PostQuery(ctx, started, stmt, args, nil, nil) }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.op, func(t *testing.T) {
+			// Act
+			spans := emittedSpans(t, func(ctx context.Context) {
+				if err := tt.post(ctx); err != nil {
+					t.Fatalf("Unable to run the hook: %s", err)
+				}
+			})
+
+			// Assert
+			if len(spans) != 1 {
+				t.Fatalf("Miss match value: want 1 span, got %d", len(spans))
+			}
+			if spans[0].Op != tt.op || spans[0].Description != query || spans[0].Data["args_count"] != len(args) {
+				t.Errorf("Miss match value: got op=%s description=%s data=%v", spans[0].Op, spans[0].Description, spans[0].Data)
+			}
+
+			payload, err := json.Marshal(spans[0])
+			if err != nil {
+				t.Fatalf("Unable to marshal span: %s", err)
+			}
+			if strings.Contains(string(payload), value) {
+				t.Errorf("The value %q reached sentry: %s", value, payload)
 			}
 		})
 	}
