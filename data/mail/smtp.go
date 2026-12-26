@@ -2,6 +2,7 @@ package mail
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"net/smtp"
 
 	"github.com/jordan-wright/email"
@@ -12,6 +13,8 @@ import (
 type (
 	smtpMail struct {
 		dsn *dsn.MailDSN
+		// rootCAs verifies the server certificate; nil uses the system pool.
+		rootCAs *x509.CertPool
 	}
 )
 
@@ -39,8 +42,9 @@ func (m *smtpMail) Send(data *Data) error {
 	}
 
 	cfg := &tls.Config{
-		InsecureSkipVerify: true, //#nosec G402
-		ServerName:         m.dsn.TLSServer,
+		ServerName: m.dsn.TLSServer,
+		RootCAs:    m.rootCAs,
+		MinVersion: tls.VersionTLS12,
 	}
 	return e.SendWithTLS(m.dsn.Addr, auth, cfg)
 }
