@@ -41,7 +41,6 @@ require (
 	github.com/elastic/elastic-transport-go/v8 v8.9.0
 	github.com/elastic/go-elasticsearch/v9 v9.4.3
 	github.com/gabriel-vasile/mimetype v1.4.5
-	github.com/golang-jwt/jwt/v5 v5.2.3
 	github.com/lunemec/as v1.1.2
 	github.com/spf13/cast v1.6.0
 	github.com/volatiletech/null/v8 v8.1.2
