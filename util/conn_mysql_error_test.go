@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"strings"
@@ -67,7 +68,7 @@ func TestHideErrorValueIgnoresOtherErrors(t *testing.T) {
 
 // TestDBSlowQueryHidesErrorValue checks the error a caller gets from the registered driver.
 func TestDBSlowQueryHidesErrorValue(t *testing.T) {
-	const dialect = "mysql-hidden-values"
+	dialect := fmt.Sprintf("mysql-hidden-values-%d", time.Now().UnixNano()) // -count reruns in one process
 	DBSlowQuery(dialect, time.Minute)
 
 	db, err := sql.Open(dialect, "root@tcp("+duplicateEntryServer(t)+")/")
