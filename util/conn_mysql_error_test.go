@@ -38,6 +38,7 @@ func TestHideErrorValue(t *testing.T) {
 		{"incorrect date", 1292, "Incorrect datetime value: 'a\nb' for column 'd' at row 12", "Incorrect datetime value: '[hidden]' for column 'd' at row 12"},
 		{"truncated value", 1292, "Truncated incorrect DOUBLE value: '12a@example.com'", bare},
 		{"truncated value with a column clause", 1292, "Truncated incorrect DOUBLE value: '12' for column 'a@example.com' at row 1'", bare},
+		{"wrong value", 1525, "Incorrect DATETIME value: 'a@example.com'", "Incorrect DATETIME value: '[hidden]'"},
 		{"another number", 1146, "Table 'auba.a' doesn't exist", "Table 'auba.a' doesn't exist"},
 	}
 

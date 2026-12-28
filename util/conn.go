@@ -122,7 +122,7 @@ func hideErrorValue(err error) {
 	switch my.Number {
 	case 1062: // ER_DUP_ENTRY
 		text = duplicateEntryText
-	case 1292, 1366: // ER_TRUNCATED_WRONG_VALUE, ER_TRUNCATED_WRONG_VALUE_FOR_FIELD
+	case 1292, 1366, 1525: // ER_TRUNCATED_WRONG_VALUE, ER_TRUNCATED_WRONG_VALUE_FOR_FIELD, ER_WRONG_VALUE
 		text = incorrectValueText
 	default:
 		return
