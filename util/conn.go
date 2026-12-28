@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -80,7 +81,9 @@ func DBSlowQuery(dialect string, period time.Duration) {
 		PreExec: func(_ context.Context, _ *proxy.Stmt, _ []driver.NamedValue) (interface{}, error) {
 			return time.Now(), nil
 		},
-		PostExec: func(ctx context.Context, dt interface{}, stmt *proxy.Stmt, args []driver.NamedValue, _ driver.Result, _ error) error {
+		PostExec: func(ctx context.Context, dt interface{}, stmt *proxy.Stmt, args []driver.NamedValue, _ driver.Result, err error) error {
+			hideErrorValue(err)
+
 			startTime := dt.(time.Time)
 			emitSlowSpan(ctx, "db.sql.exec.slow", startTime, time.Since(startTime), period, stmt.QueryString, args)
 
@@ -89,13 +92,47 @@ func DBSlowQuery(dialect string, period time.Duration) {
 		PreQuery: func(_ context.Context, _ *proxy.Stmt, _ []driver.NamedValue) (interface{}, error) {
 			return time.Now(), nil
 		},
-		PostQuery: func(ctx context.Context, dt interface{}, stmt *proxy.Stmt, args []driver.NamedValue, _ driver.Rows, _ error) error {
+		PostQuery: func(ctx context.Context, dt interface{}, stmt *proxy.Stmt, args []driver.NamedValue, _ driver.Rows, err error) error {
+			hideErrorValue(err)
+
 			startTime := dt.(time.Time)
 			emitSlowSpan(ctx, "db.sql.query.slow", startTime, time.Since(startTime), period, stmt.QueryString, args)
 
 			return nil
 		},
 	}))
+}
+
+// Greedy, because the rejected value itself may contain quotes, line breaks or "for key".
+var (
+	duplicateEntryText = regexp.MustCompile(`(?s)^(Duplicate entry ').*(' for key '[^']*')$`)
+	incorrectValueText = regexp.MustCompile(`(?s)^([\w ]+ value: ').*('|' for column '[^']*' at row -?\d+)$`)
+)
+
+// hideErrorValue removes the rejected value, which may be personal data, from a MySQL error and
+// keeps its number, key and column. The proxy ignores what a Post hook returns, so it edits the
+// error the caller is about to receive.
+func hideErrorValue(err error) {
+	var my *mysql.MySQLError
+	if !errors.As(err, &my) {
+		return
+	}
+
+	var text *regexp.Regexp
+	switch my.Number {
+	case 1062: // ER_DUP_ENTRY
+		text = duplicateEntryText
+	case 1292, 1366, 1525: // ER_TRUNCATED_WRONG_VALUE, ER_TRUNCATED_WRONG_VALUE_FOR_FIELD, ER_WRONG_VALUE
+		text = incorrectValueText
+	default:
+		return
+	}
+
+	if !text.MatchString(my.Message) {
+		my.Message = "[hidden]"
+		return
+	}
+	my.Message = text.ReplaceAllString(my.Message, "${1}[hidden]${2}")
 }
 
 // emitSlowSpan reports a statement that took longer than period to sentry, as a
