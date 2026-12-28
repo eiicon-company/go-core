@@ -22,7 +22,6 @@ import (
 	dlmredis "github.com/gomodule/redigo/redis"
 	radix "github.com/mediocregopher/radix/v3"
 	proxy "github.com/shogo82148/go-sql-proxy"
-	"github.com/spf13/cast"
 
 	"github.com/eiicon-company/go-core/util/dlm"
 	"github.com/eiicon-company/go-core/util/dsn"
@@ -76,7 +75,12 @@ func SelectDBConn(dialect, dsn string) (*sql.DB, error) {
 // https://develop.sentry.dev/sdk/performance/span-operations/#database
 // https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/trace/semantic_conventions/database.md
 func DBSlowQuery(dialect string, period time.Duration) {
-	sql.Register(dialect, proxy.NewProxyContext(&mysql.MySQLDriver{}, &proxy.HooksContext{
+	sql.Register(dialect, proxy.NewProxyContext(&mysql.MySQLDriver{}, slowQueryHooks(period)))
+}
+
+// slowQueryHooks times each statement and reports the slow ones.
+func slowQueryHooks(period time.Duration) *proxy.HooksContext {
+	return &proxy.HooksContext{
 		PreExec: func(_ context.Context, _ *proxy.Stmt, _ []driver.NamedValue) (interface{}, error) {
 			return time.Now(), nil
 		},
@@ -95,7 +99,7 @@ func DBSlowQuery(dialect string, period time.Duration) {
 
 			return nil
 		},
-	}))
+	}
 }
 
 // emitSlowSpan reports a statement that took longer than period to sentry, as a
@@ -104,6 +108,8 @@ func DBSlowQuery(dialect string, period time.Duration) {
 // since must be the measured elapsed time of the statement: the span is dated
 // [startTime, startTime+since), so passing a since that disagrees with startTime
 // misreports the duration.
+//
+// args may hold personal data, so only their count is sent, never names or values.
 func emitSlowSpan(ctx context.Context, op string, startTime time.Time, since, period time.Duration, query string, args []driver.NamedValue) {
 	if since <= period {
 		return
@@ -113,21 +119,7 @@ func emitSlowSpan(ctx context.Context, op string, startTime time.Time, since, pe
 		s.StartTime = startTime
 		s.EndTime = startTime.Add(since)
 		s.Description = query
-
-		data := map[string]interface{}{}
-		for i, arg := range args {
-			if i > 50 {
-				break
-			}
-
-			k := arg.Name
-			if k == "" {
-				k = cast.ToString(arg.Ordinal)
-			}
-
-			data[k] = cast.ToString(arg.Value)
-		}
-		s.Data = data
+		s.Data = map[string]interface{}{"args_count": len(args)}
 	})
 	span.Finish()
 }
